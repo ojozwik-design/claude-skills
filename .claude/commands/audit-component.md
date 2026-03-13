@@ -18,8 +18,8 @@ Extract the node ID. If it's from a URL, convert `node-id=X-Y` to `X:Y` format.
 ## DS Reference
 
 ### DS file
-- **File key:** `s28T2nsrQLjMBp4H4udMJ3`
-- **Figma link pattern:** `https://www.figma.com/design/s28T2nsrQLjMBp4H4udMJ3/?node-id={X-Y}`
+- **File key:** Detect automatically from the open Figma file using `figma_get_file_data` or `figma_list_open_files`
+- **Figma link pattern:** `https://www.figma.com/design/{FILE_KEY}/?node-id={X-Y}`
 
 ### Variable collections (for classifying tokens)
 
@@ -231,7 +231,7 @@ Create the report file at `tasks/audit-results/{PageName}/{ComponentName}.md`.
 **Date:** {YYYY-MM-DD}
 **Page:** {PageName}
 **Node ID:** {X:Y}
-**Figma link:** https://www.figma.com/design/s28T2nsrQLjMBp4H4udMJ3/?node-id={X-Y}
+**Figma link:** https://www.figma.com/design/{FILE_KEY}/?node-id={X-Y}
 **Nodes:** {totalNodes} | **Paints:** {totalPaints}
 
 ## Summary
@@ -258,8 +258,8 @@ Create the report file at `tasks/audit-results/{PageName}/{ComponentName}.md`.
 {Description explaining why this is wrong, in plain Polish}
 
 **Warstwy:**
-- [{layerName}](https://www.figma.com/design/s28T2nsrQLjMBp4H4udMJ3/?node-id={X-Y}) ({property})
-- [{layerName2}](https://www.figma.com/design/s28T2nsrQLjMBp4H4udMJ3/?node-id={X-Y}) ({property})
+- [{layerName}](https://www.figma.com/design/{FILE_KEY}/?node-id={X-Y}) ({property})
+- [{layerName2}](https://www.figma.com/design/{FILE_KEY}/?node-id={X-Y}) ({property})
 
 **Fix:** {what to change to what}
 **Ryzyko:** {low/medium/high} - {explanation}
