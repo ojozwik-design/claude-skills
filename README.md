@@ -1,6 +1,6 @@
-# Claude Skills - Shell Design Team
+# Claude Skills
 
-Zestaw skilli (umiejetnosci) do Claude Code dla zespolu Shell Design.
+Zestaw skilli (umiejetnosci) do Claude Code dla zespolu designowego.
 
 ## Dostepne skille
 

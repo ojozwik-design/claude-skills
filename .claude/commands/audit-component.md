@@ -1,6 +1,6 @@
-# Component Audit - Shell DS
+# Component Audit
 
-Audit a single Figma component from the Shell Design System file for token/style compliance.
+Audit a single Figma component for token/style compliance.
 
 **Requires:** Claude Code + Figma Console MCP (with Desktop Bridge plugin running in Figma Desktop)
 
@@ -15,7 +15,7 @@ The user provides `$ARGUMENTS` - a Figma node ID (e.g. `20773-14833`), a Figma U
 
 Extract the node ID. If it's from a URL, convert `node-id=X-Y` to `X:Y` format.
 
-## Shell DS Reference
+## DS Reference
 
 ### DS file
 - **File key:** `s28T2nsrQLjMBp4H4udMJ3`
