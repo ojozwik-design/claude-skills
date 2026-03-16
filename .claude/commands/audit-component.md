@@ -5,9 +5,9 @@ Audit a single Figma component for token/style compliance.
 **Requires:** Claude Code + Figma Console MCP (with Desktop Bridge plugin running in Figma Desktop)
 
 **Outputs:**
-1. Sticky note in Figma next to the component (only if issues found)
+1. Sticky note in Figma next to the component (always - green if clean, red/amber if issues found)
 2. MD report saved to `tasks/audit-results/{PageName}/{ComponentName}.md` with clickable Figma links
-3. Optional auto-fix with plan approval
+3. Optional auto-fix with plan approval (scoped to the component itself - never touches masters of nested components)
 
 ## Input
 
@@ -101,7 +101,8 @@ These patterns are needed when the skill creates the sticky note or performs aut
 - **resize() overrides sizing:** `resize()` resets `layoutSizingHorizontal` to FIXED. Set sizing AFTER resize.
 - **layoutSizingHorizontal = 'FILL':** Set AFTER `appendChild`, not before
 - **Master-only rule for auto-fix:** Only modify main components (masters), never instances. Use `getMainComponentAsync()` to verify.
-- **Nested components:** If an instance inside a component has wrong colors, fix the master of that inner component, not the instance.
+- **Nested components - scope rule (CRITICAL):** The auto-fix scope is ONLY the component being audited. If a node with a wrong value is INSIDE an instance (nested component), DO NOT fix it - not the instance, not its master. Instead, report it as "nested_master_fix" and list the master's node ID. The user will run a separate audit on that master component. This prevents unintended cross-page changes and keeps each audit scoped.
+- **Instance override vs. inherited value:** When scanning a node inside an instance, check if the bad value matches the master (inherited) or differs from it (override). Both are flagged as out-of-scope, but the distinction helps the designer understand the root cause.
 
 ## Step 1: Get component info
 
@@ -114,14 +115,37 @@ Use `figma_execute` to:
 
 Use `figma_execute` to run a comprehensive scan of the component and ALL its descendants. For each node in the tree, check fills and strokes.
 
+### Detecting nodes inside instances
+
+Before checking token values on any node, determine if it is **inside a nested instance**:
+
+```js
+function getAncestorInstance(node, componentRoot) {
+  let n = node.parent;
+  while (n && n.id !== componentRoot.id) {
+    if (n.type === 'INSTANCE') return n;
+    n = n.parent;
+  }
+  return null; // node is a direct descendant of the component, not inside an instance
+}
+```
+
+If `getAncestorInstance` returns a non-null value, the node is inside a nested instance. For those nodes:
+- Do NOT include them in the auto-fixable issues list
+- Instead, add them to a separate `nestedIssues` array
+- Mark the ancestor instance and try to resolve its main component for the report
+
+**Important:** Do NOT call `getMainComponentAsync` on TEXT or VECTOR nodes - only on nodes with `type === 'INSTANCE'`.
+
 ### Scan script structure
 
 The scan script should:
 1. Get the target node
 2. Use `findAll(() => true)` to get all descendants
-3. For each node, inspect `fills` and `strokes` arrays
-4. For each paint, check `boundVariables.color`
-5. Categorize each paint into one of:
+3. For each node, check `getAncestorInstance` to determine if it is inside a nested instance
+4. For each node, inspect `fills` and `strokes` arrays
+5. For each paint, check `boundVariables.color`
+6. Categorize each paint into one of:
 
 **Categories:**
 
@@ -157,6 +181,10 @@ Do NOT flag the following:
 
 Return a JSON object with ALL issues. Each issue must include the node's ID so we can generate Figma links in the report.
 
+The output object has two separate arrays:
+- `issues` - problems on direct nodes of the component (auto-fixable)
+- `nestedIssues` - problems found on nodes inside nested instances (NOT auto-fixable; require separate master audits)
+
 ```json
 {
   "component": "ComponentName",
@@ -186,6 +214,21 @@ Return a JSON object with ALL issues. Each issue must include the node's ID so w
       "value": "forest/600",
       "hex": "#006F45",
       "detail": null
+    }
+  ],
+  "nestedIssues": [
+    {
+      "type": "nested_master_fix",
+      "node": "nodeName",
+      "nodeId": "X:Y",
+      "nodeType": "FRAME",
+      "property": "fill",
+      "value": "foreground/on-selected",
+      "hex": "#FFFFFF",
+      "ancestorInstanceId": "21524:4828",
+      "ancestorInstanceName": "shellCard",
+      "masterComponentId": "20542:12530",
+      "masterComponentName": "Size=S, Orientation=Vertical, ..."
     }
   ]
 }
@@ -275,13 +318,24 @@ Create the report file at `tasks/audit-results/{PageName}/{ComponentName}.md`.
 | ... | | | | |
 
 Issues marked **high** are listed but NOT included in auto-fix. They require designer decision.
+
+## Zagnieżdżone komponenty - wymagają osobnego audytu
+
+Ponizsze problemy zostaly znalezione wewnatrz instancji zagniezdzonych komponentow.
+**NIE sa naprawiane automatycznie** - wymagaja uruchomienia `/audit-component` na kazdym masterze osobno.
+
+| Master | Master ID | Problem | Instancja w tym komponencie |
+|--------|-----------|---------|------------------------------|
+| {masterName} | [{masterNodeId}](https://www.figma.com/design/{FILE_KEY}/?node-id={masterNodeId-hyphen}) | {property}: {value} | {instanceName} |
+
+{Omit this section entirely if nestedIssues is empty}
 ```
 
-## Step 5: Place sticky note in Figma (only if issues found)
+## Step 5: Place sticky note in Figma (always)
 
-**If there are 0 errors and 0 warnings - skip this step entirely.** No sticky note for clean components.
+**Always create a sticky note** - even for clean components. The note informs the team that the component was reviewed and what the outcome was.
 
-If there ARE issues, use `figma_execute` to create a structured, well-formatted audit note next to the component.
+Use `figma_execute` to create a structured, well-formatted audit note next to the component.
 
 ### Note structure
 
@@ -290,17 +344,17 @@ The note is a Figma FRAME with auto-layout containing nested frames:
 ```
 _audit: {ComponentName}  (main frame, 420px wide, white bg, rounded 12, shadow)
   |
-  +-- HEADER (red banner #F23B2C, padding 20/16/24/24)
+  +-- HEADER (color depends on verdict - see below, padding 20/16/24/24)
   |     Title: component name (Inter Bold 18, white)
-  |     Subtitle: page | date | nodes | paints (Inter Regular 11, light red)
+  |     Subtitle: page | date | nodes | paints (Inter Regular 11, light tint)
   |
-  +-- STATS ROW (light red bg #FFF2F2, horizontal layout)
+  +-- STATS ROW (light tint bg, horizontal layout)
   |     4 stat boxes: ERRORS (red), WARNINGS (amber), OK (green), SKIP (grey)
   |     Each: number (Inter Bold 22) + label (Inter Semi Bold 9, letter-spacing 10%)
   |
-  +-- DIVIDER (1px, #E8E8E8)
+  +-- DIVIDER (1px, #E8E8E8)  [only if issues or nested issues]
   |
-  +-- ISSUES SECTION (padding 20/0/24/24, gap 12)
+  +-- ISSUES SECTION (padding 20/0/24/24, gap 12)  [only if issues found]
   |     Section title: "ZNALEZIONE PROBLEMY" (Inter Semi Bold 10, grey, letter-spacing 12%)
   |     |
   |     +-- Issue Card 1 (grey bg #F7F7F7, rounded 8, padding 14/14/16/16, gap 8)
@@ -315,7 +369,7 @@ _audit: {ComponentName}  (main frame, 420px wide, white bg, rounded 12, shadow)
   +-- DIVIDER (1px, #E8E8E8)
   |
   +-- FOOTER (padding 16/0/24/24)
-        Verdict: "VERDICT: ..." (Inter Bold 12, red/green depending on result)
+        Verdict: "VERDICT: ..." (Inter Bold 12, color matching header)
         Link: "Pelny raport..." (Inter Regular 10, grey)
 ```
 
@@ -323,7 +377,8 @@ _audit: {ComponentName}  (main frame, 420px wide, white bg, rounded 12, shadow)
 
 - **Errors present**: Header #F23B2C (red), stats bg #FFF2F2, verdict text red
 - **Warnings only**: Header #F59E0B (amber), stats bg #FFFBEB, verdict text amber
-- **Clean (0 issues)**: No note created
+- **Clean (0 direct issues, 0 nested issues)**: Header #1F8A4C (green), stats bg #F0FAF4, verdict text green. Show "CHECKED - CLEAN" in footer.
+- **Clean but nested issues exist**: Header #F59E0B (amber), stats bg #FFFBEB, verdict text amber. Footer shows "CHECKED - CLEAN (ten komponent OK)" + "Zagnieżdżone komponenty do audytu: {X} masterow"
 
 ### Important implementation notes
 
@@ -352,14 +407,18 @@ Then, if there are fixable issues (low or medium risk in the fix plan), ask:
 
 Show the fix plan table from the report. Wait for the user's approval before executing any fixes.
 
+If there are nested issues, mention them separately:
+> "Znalazlem tez {K} problemow w zagnieżdżonych komponentach (mastery: {lista masterow}). Te wymagaja osobnych audytow - nie sa wlaczone w auto-fix."
+
 ### Auto-fix execution (only after approval)
 
 If the user approves:
 1. Execute fixes one by one via `figma_execute`, grouped by type for efficiency
-2. For each fix: rebind the variable using the fill/stroke clone pattern from the API Patterns section above
-3. After all fixes: take a screenshot to show before/after
-4. Update the report file - mark fixed issues as FIXED and add a "Fixes applied" section with date
-5. Update or remove the sticky note (remove if all issues are fixed)
+2. **SCOPE: only fix nodes that are DIRECT descendants of the component being audited** - never nodes inside instances
+3. For each fix: rebind the variable using the fill/stroke clone pattern from the API Patterns section above
+4. After all fixes: take a screenshot to show before/after
+5. Update the report file - mark fixed issues as FIXED and add a "Fixes applied" section with date
+6. Update the sticky note to reflect post-fix status (green if all direct issues resolved, note remaining nested issues)
 
 If the user declines or wants to fix manually - that's fine, the report and sticky note are already in place.
 
